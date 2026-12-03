@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FLASHTUBE(size): resource shrinking keeps what the code looks up by NAME at run time:
+     Resources.getIdentifier in AppIcon (icon variants), Accent (styles), WatchLook / ShortsOverlay
+     (view ids), CarArtProvider (drawables). Layouts, strings and the rest still shrink. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:shrinkMode="lenient"
+    tools:keep="@mipmap/*,@drawable/*,@style/*,@id/*,@raw/*,@font/*,@xml/*,@anim/*,@animator/*,@color/*" />

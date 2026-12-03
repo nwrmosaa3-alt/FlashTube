@@ -1,0 +1,86 @@
+FlashTube - Ultra-Fast Edition : BUILD INSTRUCTIONS (Android APK)
+Developed & Optimized by: Omar Mahmoud Said (Based on open-source MeeTube by YashonCode)
+License: GPLv3 (inherited from MeeTube). See LICENSE.
+
+This is a native Android app (Java + Gradle). It builds an APK only (no Windows EXE).
+
+=====================================================================================
+A. EASIEST: BUILD IN THE CLOUD WITH GITHUB (no Android Studio, no SDK on your PC)
+=====================================================================================
+1. Create a new EMPTY repository on github.com (private is fine), e.g. "flashtube".
+2. Unzip FlashTube-Android-Final.zip. Inside is the folder "FlashTube". In it, run:
+
+     cd FlashTube
+     git init -b main
+     git add -A
+     git commit -m "FlashTube"
+     git remote add origin https://github.com/<your-user>/flashtube.git
+     git push -u origin main
+
+   (Or drag the contents of the folder into the repository with GitHub's "Add file > Upload".
+    The hidden folder .github must go up too.)
+   Do NOT add the MediaServiceCore / SharedModules folders; the workflow downloads them.
+
+3. Open the repo > Actions tab > "Build FlashTube APK". It starts by itself on the push
+   (or press "Run workflow"). It takes about 15-30 minutes.
+4. Open the finished run, scroll to "Artifacts" and download:
+     FlashTube-Android        -> FlashTube-Android.apk       (arm64, modern phones, SMALLER: R8 on)
+                                 FlashTube-Android-v7a.apk   (32-bit / old phones)
+     FlashTube-Android-safe   -> the same two APKs built WITHOUT shrinking (fallback)
+   Each download is a zip with the APKs inside. Install the small one first; if a video will not
+   play or the app crashes, install the "safe" one and report which it was.
+5. The workflow pins the two submodules to the exact commits MeeTube 3.7.0 uses:
+     MediaServiceCore dd9aae5bc8c1f487bc2730fd5aeb0e87d9d0d524
+     SharedModules    5df06e82c76f76301307f293838b1bd6678560a1
+   (found with: git ls-tree v3.7.0 in github.com/yashoncode/meetube)
+6. Signing. With no secrets the workflow makes a throw-away key: the APK installs, but the next
+   build has a different key, so Android asks you to uninstall the old one first (you lose app data).
+   For a stable key: make one once and add repository secrets (Settings > Secrets and variables >
+   Actions): SIGNING_KEY (base64 of the .jks), KEY_STORE_PASSWORD, ALIAS, KEY_PASSWORD.
+     keytool -genkeypair -keystore my.jks -alias flash -keyalg RSA -keysize 2048 -validity 10000
+     base64 -w0 my.jks        (Windows PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("my.jks")))
+
+=====================================================================================
+B. LOCAL BUILD ON YOUR COMPUTER (Windows / macOS / Linux)
+=====================================================================================
+Requirements: JDK 17 or 21, Git, Android SDK (Android Studio or command-line tools; platform 37,
+NDK 21.0.6113669 - Gradle downloads them once the licenses are accepted), ANDROID_HOME set.
+
+1. From the project root (the folder with settings.gradle) fetch the submodules at the pinned commits:
+
+     rmdir /s /q MediaServiceCore SharedModules      (Windows)   |   rm -rf MediaServiceCore SharedModules
+     git clone https://github.com/yashoncode/MediaServiceCore
+     git -C MediaServiceCore checkout dd9aae5bc8c1f487bc2730fd5aeb0e87d9d0d524
+     git clone https://github.com/yashoncode/SharedModules
+     git -C SharedModules checkout 5df06e82c76f76301307f293838b1bd6678560a1
+
+2. (Optional) signing: create keystore.properties in the project root:
+     storeFile=C:/path/to/my.jks
+     storePassword=...
+     keyAlias=...
+     keyPassword=...
+   Without it the release APK is UNSIGNED and will not install. Make a key first (see A.6).
+
+3. Build:
+     Linux/macOS:   export ANDROID_HOME=$HOME/Android/Sdk
+                    ./gradlew :mobile:assembleStmobileRelease
+     Windows:       set ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk
+                    gradlew.bat :mobile:assembleStmobileRelease
+   Fallback without shrinking: add  -PnoMinify
+
+4. Output: mobile/build/outputs/renamed_apks/stmobileRelease/
+     FlashTube-Android_<ver>_arm64-v8a.apk      -> rename to FlashTube-Android.apk
+     FlashTube-Android_<ver>_armeabi-v7a.apk    -> rename to FlashTube-Android-v7a.apk
+
+=====================================================================================
+C. WHAT IS TUNED (and what to check on a device)
+=====================================================================================
+- Low-end phones (Android low-RAM flag, < 3.5 GB RAM, or < 6 cores) and Battery Saver:
+  no live blur (RenderEffect), no lens shader, no glass re-recording of the page; the glass is a
+  translucent gradient with a hairline rim. Players buffers: 12 s min / 30 s max / 24 MB unless you
+  picked a buffer size yourself. Glide: RGB_565 everywhere, 2 screens of memory cache.
+- Everyone: 512 MB image disk cache (256 MB on low-end), R8 + resource shrinking on release.
+- Not verified here (no Android SDK in the cloud workspace where this was written): the code was
+  syntax-checked only. Test live streams, VOD, background playback, downloads and the Karaoke /
+  Discord add-ons on a real phone. If the "minified" APK misbehaves, use the "safe" one.
+- Settings > "Tab switch animation" / Battery saving mode remain the user-facing switches.

@@ -1,0 +1,125 @@
+# FlashTube - builds FlashTube-Android.apk in the cloud, no Android Studio needed.
+#
+# Runs on every push, and by hand (Actions tab > Build FlashTube APK > Run workflow).
+# Result: Actions > the run > "Artifacts" at the bottom (zip with the APK inside).
+#
+# Two builds run side by side:
+#   minified : R8 + resource shrinking ON  -> artifact "FlashTube-Android"      (the small one)
+#   safe     : same code, shrinking OFF    -> artifact "FlashTube-Android-safe" (fallback)
+# Install the small one; if anything misbehaves (a video won't play, a crash), install the safe one
+# and tell the developer which one it was.
+#
+# Signing: with no secrets, a throw-away key is generated for the run, so the APK installs but a
+# later build has a DIFFERENT key (Android then asks to uninstall first). For stable updates add
+# the repository secrets SIGNING_KEY (the .jks, base64), KEY_STORE_PASSWORD, ALIAS, KEY_PASSWORD.
+name: Build FlashTube APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The submodule commits MeeTube 3.7.0 pins (git ls-tree v3.7.0 of github.com/yashoncode/meetube).
+  # The ZIP has no .git, so they are pinned here instead of through the gitlinks.
+  MEDIASERVICECORE_SHA: dd9aae5bc8c1f487bc2730fd5aeb0e87d9d0d524
+  SHAREDMODULES_SHA: 5df06e82c76f76301307f293838b1bd6678560a1
+
+jobs:
+  build:
+    name: Build (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: minified
+            gradle_flags: ""
+            artifact: FlashTube-Android
+          - variant: safe
+            gradle_flags: "-PnoMinify"
+            artifact: FlashTube-Android-safe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch the two submodules at the MeeTube 3.7.0 commits
+        run: |
+          set -euo pipefail
+          # Works whether or not the push carries the gitlinks: always start clean.
+          rm -rf MediaServiceCore SharedModules
+          clone_at() { # name url sha
+            git init -q "$1"
+            git -C "$1" remote add origin "$2"
+            git -C "$1" fetch -q --depth 1 origin "$3"
+            git -C "$1" checkout -q FETCH_HEAD
+          }
+          clone_at MediaServiceCore https://github.com/yashoncode/MediaServiceCore "$MEDIASERVICECORE_SHA"
+          clone_at SharedModules    https://github.com/yashoncode/SharedModules    "$SHAREDMODULES_SHA"
+          test -f MediaServiceCore/core_settings.gradle
+          test -f SharedModules/core_settings.gradle
+          git -C MediaServiceCore log -1 --format='MediaServiceCore %H'
+          git -C SharedModules    log -1 --format='SharedModules    %H'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Accept Android SDK licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SIGNING_KEY:-}" ]; then
+            echo "$SIGNING_KEY" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            store_pw="$KEY_STORE_PASSWORD"; alias_name="$ALIAS"; key_pw="$KEY_PASSWORD"
+          else
+            echo "::warning::No SIGNING_KEY secret: using a throw-away key. Add the secrets for a stable signature."
+            store_pw="flashtube-ci"; alias_name="flashtube"; key_pw="flashtube-ci"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass "$store_pw" -keypass "$key_pw" \
+              -alias "$alias_name" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FlashTube"
+          fi
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$store_pw"
+            echo "keyAlias=$alias_name"
+            echo "keyPassword=$key_pw"
+          } > keystore.properties
+
+      - name: Build release APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew :mobile:assembleStmobileRelease ${{ matrix.gradle_flags }} --no-daemon --stacktrace
+
+      - name: Name the APKs
+        run: |
+          set -euo pipefail
+          out=mobile/build/outputs/renamed_apks/stmobileRelease
+          ls -l "$out"
+          mkdir dist
+          cp "$out"/*arm64-v8a.apk   dist/FlashTube-Android.apk
+          cp "$out"/*armeabi-v7a.apk dist/FlashTube-Android-v7a.apk
+          ls -l dist
+          for f in dist/*.apk; do
+            echo "$f: $(du -m "$f" | cut -f1) MB" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30

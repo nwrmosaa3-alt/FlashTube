@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FLASHTUBE(app icon): the default launcher icon, a white lightning bolt on an amber-magenta gradient; overrides @mipmap/app_icon for stmobile. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_flash_bg" />
+    <foreground android:drawable="@drawable/ic_flash_bolt" />
+    <monochrome android:drawable="@drawable/ic_flash_bolt" />
+</adaptive-icon>
